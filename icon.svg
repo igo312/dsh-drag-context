@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Drag context">
+  <defs>
+    <linearGradient id="dc-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b8cff"/>
+      <stop offset="1" stop-color="#1f6fd0"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#dc-bg)"/>
+  <rect x="12" y="14" width="27" height="20" rx="5" fill="#ffffff" fill-opacity="0.95"/>
+  <path d="M18 21.5h15M18 26.5h10" stroke="#1f6fd0" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="25" y="30" width="27" height="20" rx="5" fill="#ffffff" fill-opacity="0.72"/>
+  <path d="M31 37.5h15M31 42.5h9" stroke="#1f6fd0" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.85"/>
+  <path d="M41 45.5l7 3.2-2.9 1.1 1.9 3.6-2.3 1.2-1.9-3.6-2.4 1.8z" fill="#0d2b47"/>
+</svg>
