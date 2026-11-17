@@ -1,6 +1,6 @@
 {
   "name": "dsh-drag-context",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Drop a session or a text selection into the DSH composer to add it as context.",

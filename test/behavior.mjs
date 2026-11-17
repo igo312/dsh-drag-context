@@ -365,7 +365,8 @@ async function activate(settings) {
   const page = env.bySlot('settings.section')({ close() {} })
   assert.equal(page.props.className, 'dc-settings')
   assert.deepEqual(env.slotRegistrations.map(row => row.name).sort(),
-    ['contextMenu.icon', 'conversation.composer.dock', 'settings.section', 'settings.section.icon', 'shell.overlay'])
+    ['contextMenu.icon', 'conversation.chat.assistant-actions', 'conversation.composer.dock',
+      'settings.section', 'settings.section.icon', 'shell.overlay'])
 }
 
 // 15. Settings persisted in the browser are read back on activation.
@@ -466,6 +467,87 @@ async function activate(settings) {
   assert.equal(env.calls.insertQuote[0].text.length, 200)
   assert.equal(env.calls.insertQuote[0].summary.detail, 'chip.chars:{"count":200} · chip.truncated')
   assert.equal(env.calls.notify.length, 0)
+}
+
+// 23. The assistant action row offers the whole answer.
+{
+  const env = await activate()
+  env.mount()
+  const Action = env.bySlot('conversation.chat.assistant-actions')
+  const nodes = [{
+    kind: 'assistant', messageId: 'm1', turn: 7,
+    blocks: [
+      { kind: 'reasoning', text: 'thinking' },
+      { kind: 'text', text: 'answer ' },
+      { kind: 'tool-call', callId: 'c1', name: 'read', argsRaw: '{}' },
+      { kind: 'text', text: 'body' },
+    ],
+  }]
+  const button = Action({ messageId: 'm1', sessionId: 's1', useChat: selector => selector({ legacy: { nodes } }) })
+  assert.ok(button !== null, 'the handle renders for a settled answer')
+  assert.equal(button.props['data-dc-message'], JSON.stringify({ v: 1, text: 'answer body', turn: 7 }),
+    'only text blocks join, in order')
+  button.props.onClick()
+  assert.equal(env.calls.insertQuote[0].text, 'answer body', 'the whole answer becomes the payload')
+  assert.equal(env.calls.insertQuote[0].summary.title,
+    'provenance.turnRole:{"turn":7,"role":"provenance.assistant"}')
+  assert.equal(env.bySlot('shell.overlay')().children[0], 'notify.answerAdded')
+  const missing = Action({ messageId: 'nope', sessionId: 's1', useChat: selector => selector({ legacy: { nodes } }) })
+  assert.equal(missing, null, 'no handle when the window holds no such message')
+}
+
+// 24. The handle can be dragged onto the composer.
+{
+  const env = await activate()
+  env.mount()
+  const Action = env.bySlot('conversation.chat.assistant-actions')
+  const nodes = [{ kind: 'assistant', messageId: 'm1', turn: 4, blocks: [{ kind: 'text', text: 'dragged answer' }] }]
+  const button = Action({ messageId: 'm1', sessionId: 's1', useChat: selector => selector({ legacy: { nodes } }) })
+  const handle = env.document.createElement('button')
+  handle.setAttribute('data-dc-message', button.props['data-dc-message'])
+  env.document.getElementById('plain').append(handle)
+  const data = new Map()
+  const transfer = {
+    types: ['application/x-dsh-drag-context-message', 'text/plain'],
+    effectAllowed: 'copy',
+    dropEffect: 'none',
+    setData: (type, value) => { data.set(type, value) },
+    getData: type => data.get(type) ?? '',
+  }
+  data.set('application/x-dsh-drag-context-message', button.props['data-dc-message'])
+  env.fire(handle, 'dragstart', transfer)
+  const over = env.fire(env.document.getElementById('card'), 'dragover', transfer)
+  assert.equal(over.defaultPrevented, true, 'a whole-answer drag is claimed')
+  assert.equal(over.dataTransfer.dropEffect, 'copy')
+  env.fire(env.document.getElementById('card'), 'drop', transfer)
+  assert.equal(env.calls.insertQuote[0].text, 'dragged answer')
+  assert.equal(env.calls.insertQuote[0].summary.detail, 'chip.chars:{"count":14}')
+}
+
+// 25. A batch of sessions reports once and respects the Host limit.
+{
+  const env = await activate()
+  env.mount()
+  env.plugin.feature.addSessions('s1', ['s2', 's3'])
+  assert.equal(env.calls.insertReference.length, 2, 'both sessions land')
+  assert.equal(env.bySlot('shell.overlay')().children[0], 'notify.sessionsAdded:{"count":2}')
+
+  const full = await activate()
+  full.mount()
+  full.setDraft({
+    draft: [mentionOf('s2'), mentionOf('s3'), mentionOf('s4')].join(' '),
+    draftRev: 2, occurrences: [], phase: 'plain',
+  })
+  full.plugin.feature.addSessions('s1', ['s5'])
+  assert.equal(full.calls.insertReference.length, 0)
+  assert.equal(full.bySlot('shell.overlay')().children[0], 'notify.limit:{"count":3}')
+
+  const mixed = await activate()
+  mixed.mount()
+  mixed.setDraft({ draft: mentionOf('s2'), draftRev: 2, occurrences: [], phase: 'plain' })
+  mixed.plugin.feature.addSessions('s1', ['s2', 's3'])
+  assert.equal(mixed.calls.insertReference.length, 1, 'the duplicate is skipped, the new one lands')
+  assert.equal(mixed.bySlot('shell.overlay')().children[0], 'notify.partialAdded:{"added":1,"skipped":1}')
 }
 
 console.log('all drag-context behaviour checks passed')

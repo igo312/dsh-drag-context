@@ -9,6 +9,7 @@ or opening a menu.
 |---|---|---|---|
 | A session row in the sidebar | The composer | A session chip (bubble icon + that session's title) | The session's native `@[title](dsh-session:…)` reference, so the Host attaches its bounded snapshot as `## Referenced sessions` |
 | Selected text anywhere — a conversation message, the sidebar editor, a Markdown preview, a terminal, another application | The composer | An atomic quote chip; a selection taken from the transcript names its turn and side ("Turn 12 · assistant") | The selection as a quoted block; multi-line code is fenced first |
+| The whole-answer handle in a finalized assistant message's action row | The composer, or a click | A quote chip carrying the answer's Markdown, labelled with its turn | The answer as a quoted block, exactly the text the host's copy action yields |
 
 Until the first drag settles, the composer dock shows a one-line tip; after that
 it retires (and stays retired in this browser once a context has landed). While a compatible drag is in flight, a dashed outline appears
@@ -34,6 +35,8 @@ and upload paths.
   a self-reference.
 - Dropping a session that the composer already references is refused with a
   notice instead of adding a second chip for it.
+- A batch that adds several sessions reports one line: how many landed and how
+  many were skipped (over the 3-session limit or already referenced).
 - Selections longer than the configured limit are truncated, with a notice that
   states the limit; the limit defaults to 4000 characters.
 - When the composer is busy (submitting, or holding a `/command` chip) the drop
@@ -45,14 +48,17 @@ and upload paths.
 
 ## Without dragging
 
-Three equivalents cover pointer, keyboard and touch:
+Four equivalents cover pointer, keyboard and touch:
 
 - **Right-click a session row → Add to current conversation.** The same chip
   lands in the conversation you have open.
 - **The ⊕ button in the composer dock** opens a searchable session picker
-  (same Host ranking as the `@` menu, current conversation excluded). Arrow keys
-  and Enter work; Escape closes. This is the only path on touch screens, where
+  (same Host ranking as the `@` menu, current conversation excluded). Tick one
+  or more rows and press **Add selected**; Enter adds the highlighted row,
+  Space toggles it, Escape closes. This is the only path on touch screens, where
   no drag gesture exists.
+- **The whole-answer handle** next to copy/branch in an assistant message adds
+  that answer with one click, and drags like any other context source.
 
 For text, the shipped paths remain the way in without a mouse drag: the sidebar
 editor's own "add selection to conversation" button, and the host's selection
@@ -92,6 +98,8 @@ reports its result in an announced status line.
   of this plugin's own. That keeps a draft sendable even after the plugin is
   removed — an unknown source has no serializer, and the Host refuses the send.
   The cost is that a session chip does not open its conversation on click.
+- The whole-answer handle only appears while the conversation window still holds
+  that message's node, so a very old answer needs a history page loaded first.
 - The composer card is located by its `data-composer-card` marker. The plugin
   degrades to "composer not found" and never claims a drop elsewhere.
 - Cross-window and cross-application drops depend on the browser delivering

@@ -32,6 +32,8 @@ window.__ModuleLoader__.load({
     const TEXT_LIMIT_MAX = 20000
     /** `ui-file-drag`'s browser transfer token: never ours. */
     const FILE_DRAG_TYPE = 'application/x-dsh-file'
+    /** This plugin's own transfer: one whole assistant answer. */
+    const MESSAGE_DRAG_TYPE = 'application/x-dsh-drag-context-message'
     /** The composer card and its ambient dock row; both belong to the current Session's composer. */
     const COMPOSER_SELECTOR = '[data-composer-card], [data-composer-dock]'
     /** Icon keys for this plugin's glyphs. */
@@ -42,6 +44,9 @@ window.__ModuleLoader__.load({
     const EN = {
       'menu.addSession': 'Add to current conversation',
       'notify.sessionAdded': 'Added “{title}” as session context.',
+      'notify.sessionsAdded': 'Added {count} sessions as context.',
+      'notify.partialAdded': 'Added {added}; skipped {skipped} (over the limit or already referenced).',
+      'picker.add': 'Add selected',
       'notify.selectionAdded': 'Added the selection as context.',
       'notify.limit': 'A message can reference at most {count} different sessions.',
       'notify.duplicate': 'That session is already referenced in the composer.',
@@ -59,6 +64,9 @@ window.__ModuleLoader__.load({
       'provenance.turnRole': 'Turn {turn} · {role}',
       'kind.session': 'Session',
       'kind.text': 'Selected text',
+      'kind.message': 'Whole answer',
+      'answer.add': 'Add the whole answer to the context',
+      'notify.answerAdded': 'Added the whole answer as context.',
       'overlay.hint': 'Drag into the composer to add context',
       'overlay.drop': 'Release to add context',
       'dock.tip': 'Drag a session or selected text here to add context',
@@ -87,6 +95,9 @@ window.__ModuleLoader__.load({
     const ZH = {
       'menu.addSession': '加入当前对话',
       'notify.sessionAdded': '已把「{title}」加入为会话上下文。',
+      'notify.sessionsAdded': '已加入 {count} 个会话作为上下文。',
+      'notify.partialAdded': '已加入 {added} 个，跳过 {skipped} 个（超出上限或已引用）。',
+      'picker.add': '加入所选',
       'notify.selectionAdded': '已把选区加入为上下文。',
       'notify.limit': '一条消息最多引用 {count} 个不同会话。',
       'notify.duplicate': '这个会话已经在输入框里引用过了。',
@@ -104,6 +115,9 @@ window.__ModuleLoader__.load({
       'provenance.turnRole': '第 {turn} 轮 · {role}',
       'kind.session': '会话',
       'kind.text': '选中文本',
+      'kind.message': '整条回答',
+      'answer.add': '把整条回答加入上下文',
+      'notify.answerAdded': '已把整条回答加入为上下文。',
       'overlay.hint': '拖到输入框内加入上下文',
       'overlay.drop': '松手加入上下文',
       'dock.tip': '把会话或选中的文字拖到这里，加入当前上下文',
@@ -205,6 +219,16 @@ window.__ModuleLoader__.load({
   outline-offset: 2px;
 }
 .dc-status { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-state-success-primary); }
+.dc-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: calc(28px + var(--dsh-content-font-delta, 0px));
+  height: calc(28px + var(--dsh-content-font-delta, 0px));
+  padding: 6px; border: none; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer;
+}
+.dc-action svg { width: calc(15px + var(--dsh-content-font-delta, 0px)); height: calc(15px + var(--dsh-content-font-delta, 0px)); }
+@media (hover: hover) { .dc-action:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); } }
+.dc-action:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
 .dc-dock-row { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 2px 10px 6px; }
 .dc-dock-row .dc-tip { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-add {
@@ -234,9 +258,32 @@ window.__ModuleLoader__.load({
 .dc-picker-search:focus-visible { outline: none; border-color: var(--dsw-alias-state-business-primary); }
 .dc-picker-list { max-height: 280px; overflow-y: auto; padding: 0 4px 6px; }
 .dc-picker-row {
-  display: flex; flex-direction: column; gap: 2px; width: 100%; box-sizing: border-box;
+  display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
   padding: 7px 10px; border: none; border-radius: var(--dsw-radius-md); background: transparent;
   text-align: left; cursor: pointer;
+}
+.dc-picker-box {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 14px; height: 14px; border: .5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-xs); color: var(--dsw-alias-bg-base);
+}
+.dc-picker-row[data-checked='true'] .dc-picker-box {
+  border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-brand-primary);
+}
+.dc-picker-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dc-picker-foot {
+  display: flex; align-items: center; justify-content: flex-end;
+  padding: 6px 10px 10px; border-top: .5px solid var(--dsw-alias-border-l2);
+}
+.dc-picker-add {
+  padding: 4px 12px; border: 1px solid transparent; border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-3);
+  font: inherit; font-size: 13px; line-height: 1.5; cursor: pointer;
+}
+.dc-picker-add:disabled { opacity: .4; cursor: default; }
+.dc-picker-add:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
 }
 .dc-picker-row[data-active='true'] { background: var(--dsw-alias-interactive-bg-hover); }
 .dc-picker-label {
@@ -374,6 +421,36 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The transcript Markdown of one finalized assistant node: the same block
+     * join the host's copy action uses.
+     * @param node - assistant conversation node.
+     * @returns plain text, or '' when the message carries no text block.
+     */
+    function assistantTextOf(node) {
+      const parts = []
+      for (const block of node.blocks ?? []) {
+        if (block === null || typeof block !== 'object') continue
+        // Host assistant blocks discriminate on `kind` (records.ts AssistantBlock).
+        if (block.kind !== 'text' || typeof block.text !== 'string') continue
+        parts.push(block.text)
+      }
+      return parts.join('')
+    }
+
+    /**
+     * Find one finalized assistant node by its durable message id.
+     * @param nodes - the conversation's legacy node list.
+     * @param messageId - durable message identity.
+     * @returns the node, or undefined when the window does not hold it.
+     */
+    function assistantNodeOf(nodes, messageId) {
+      for (const node of nodes ?? []) {
+        if (node.kind === 'assistant' && node.messageId === messageId) return node
+      }
+      return undefined
+    }
+
+    /**
      * Whether a dragged text reads as source code.
      * @param text - candidate payload.
      * @returns true when a fence helps the model.
@@ -407,6 +484,24 @@ window.__ModuleLoader__.load({
     function clipCodePoints(text, limit) {
       const points = Array.from(text)
       return points.length > limit ? points.slice(0, limit).join('') : text
+    }
+
+    /**
+     * Read the whole-answer drag payload from an element attribute or transfer.
+     * @param raw - JSON text, possibly null.
+     * @returns the payload, or null when it is not this plugin's message drag.
+     */
+    function readMessagePayload(raw) {
+      if (typeof raw !== 'string' || raw === '') return null
+      try {
+        const parsed = JSON.parse(raw)
+        if (parsed === null || typeof parsed !== 'object' || parsed.v !== 1) return null
+        if (typeof parsed.text !== 'string' || parsed.text.trim() === '') return null
+        const turn = Number.isInteger(parsed.turn) ? parsed.turn : undefined
+        return { text: parsed.text, turn }
+      } catch {
+        return null
+      }
     }
 
     /**
@@ -627,38 +722,34 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Add one session to the composer as the native reference chip.
+       * Title of one session, falling back to its id.
+       * @param sessionId - session identity.
+       * @returns display title.
+       */
+      function sessionTitle(sessionId) {
+        const sessions = ctx.get('sessions')
+        const summary = sessions === undefined ? undefined : sessions.list.getSnapshot().byId[sessionId]
+        return summary === undefined ? sessionId : summary.displayTitle
+      }
+
+      /**
+       * Insert one session chip.
        * @param targetSession - conversation receiving the context.
        * @param sourceSession - referenced session.
+       * @returns what happened, so a batch can aggregate one status line.
        */
-      function addSession(targetSession, sourceSession) {
-        if (!settings.get().enabled) return
-        if (targetSession === sourceSession) {
-          requireInput(targetSession)
-          say(t('notify.self'))
-          return
-        }
+      function insertSessionRef(targetSession, sourceSession) {
+        if (targetSession === sourceSession) return 'self'
         const input = requireInput(targetSession)
-        if (input === undefined) return
+        if (input === undefined) return 'failed'
         let snapshot = input.state.getSnapshot()
-        if (snapshot.phase !== 'plain') {
-          say(t('notify.busy'), 'error')
-          return
-        }
-        const sessions = ctx.get('sessions')
-        const summary = sessions === undefined ? undefined : sessions.list.getSnapshot().byId[sourceSession]
-        const title = summary === undefined ? sourceSession : summary.displayTitle
+        if (snapshot.phase !== 'plain') return 'busy'
+        const title = sessionTitle(sourceSession)
         const mention = sessionMention(title, sourceSession)
         const uri = `dsh-session:${encodeSessionId(sourceSession)}`
         const existing = new Set(snapshot.draft.match(/dsh-session:[A-Za-z0-9_-]+/gu) ?? [])
-        if (existing.has(uri)) {
-          say(t('notify.duplicate'))
-          return
-        }
-        if (existing.size >= MAX_SESSION_REFERENCES) {
-          say(t('notify.limit', { count: MAX_SESSION_REFERENCES }), 'error')
-          return
-        }
+        if (existing.has(uri)) return 'duplicate'
+        if (existing.size >= MAX_SESSION_REFERENCES) return 'limit'
         // The shipped source keeps the draft sendable after an uninstall: an
         // unknown source has no serializer and the Host refuses the send.
         const chip = { source: 'reference', ref: mention, label: title, appearance: 'session', clipboardText: mention }
@@ -692,13 +783,45 @@ window.__ModuleLoader__.load({
           // Host parses the canonical mention out of ordinary message text.
           applied = input.insertQuote(mention, { label: t('chip.session'), title, body: title })
         }
-        if (!applied) {
-          say(t('notify.failed'), 'error')
+        return applied ? 'added' : 'failed'
+      }
+
+      /**
+       * Add one or more sessions, reporting the batch in a single status line.
+       * @param targetSession - conversation receiving the context.
+       * @param ids - referenced sessions, in the order the user picked them.
+       */
+      function addSessions(targetSession, ids) {
+        if (!settings.get().enabled) return
+        const wanted = [...new Set(ids.filter(id => typeof id === 'string' && id !== ''))]
+        if (wanted.length === 0) return
+        const results = []
+        for (const id of wanted) {
+          const status = insertSessionRef(targetSession, id)
+          results.push({ id, status })
+          if (status === 'busy' || status === 'failed') break
+        }
+        const added = results.filter(entry => entry.status === 'added')
+        const skipped = results.filter(entry => entry.status !== 'added')
+        if (added.length === 0) {
+          const status = results[results.length - 1].status
+          if (status === 'self') say(t('notify.self'))
+          else if (status === 'duplicate') say(t('notify.duplicate'))
+          else if (status === 'limit') say(t('notify.limit', { count: MAX_SESSION_REFERENCES }), 'error')
+          else if (status === 'busy') say(t('notify.busy'), 'error')
+          else say(t('notify.failed'), 'error')
           return
         }
         markSeen()
-        say(t('notify.sessionAdded', { title }))
-        input.focus()
+        if (added.length === 1 && skipped.length === 0) {
+          say(t('notify.sessionAdded', { title: sessionTitle(added[0].id) }))
+        } else if (skipped.length === 0) {
+          say(t('notify.sessionsAdded', { count: added.length }))
+        } else {
+          say(t('notify.partialAdded', { added: added.length, skipped: skipped.length }))
+        }
+        const input = requireInput(targetSession)
+        if (input !== undefined) input.focus()
       }
 
       /**
@@ -706,8 +829,9 @@ window.__ModuleLoader__.load({
        * @param targetSession - conversation receiving the context.
        * @param raw - dragged text.
        * @param provenance - transcript position the selection came from.
+       * @param noticeKey - dictionary key for the success line.
        */
-      function addSelection(targetSession, raw, provenance) {
+      function addSelection(targetSession, raw, provenance, noticeKey) {
         if (!settings.get().enabled) return
         const text = String(raw).replace(/\r\n/gu, '\n').trim()
         if (text === '') return
@@ -740,7 +864,7 @@ window.__ModuleLoader__.load({
           return
         }
         markSeen()
-        say(t('notify.selectionAdded'))
+        say(t(noticeKey ?? 'notify.selectionAdded'))
         input.focus()
       }
 
@@ -840,7 +964,8 @@ window.__ModuleLoader__.load({
         const foreignTransfer = transfer => {
           const types = Array.from(transfer.types ?? [])
           if (types.includes('Files') || types.includes(FILE_DRAG_TYPE)) return true
-          return types.some(type => type.startsWith('application/') && type !== FILE_DRAG_TYPE)
+          return types.some(type => type.startsWith('application/')
+            && type !== FILE_DRAG_TYPE && type !== MESSAGE_DRAG_TYPE)
         }
 
         const onDragStart = event => {
@@ -856,6 +981,13 @@ window.__ModuleLoader__.load({
           }
           const transfer = event.dataTransfer
           if (transfer === null || foreignTransfer(transfer)) return
+          const handle = target.closest('[data-dc-message]')
+          const payload = handle === null ? null : readMessagePayload(handle.getAttribute('data-dc-message'))
+          if (payload !== null) {
+            armed = { kind: 'message', text: payload.text, provenance: payload.turn === undefined ? undefined : { turn: payload.turn, role: 'assistant' } }
+            drag.set({ armed: true, over: false, kind: 'message' })
+            return
+          }
           const row = target.closest('[data-row-key]')
           const key = row === null ? null : row.getAttribute('data-row-key')
           if (typeof key === 'string' && key.startsWith('session:')) {
@@ -908,15 +1040,30 @@ window.__ModuleLoader__.load({
           event.preventDefault()
           event.stopPropagation()
           if (plan !== null && plan.kind === 'session') {
-            addSession(instance.sessionId, plan.sessionId)
+            addSessions(instance.sessionId, [plan.sessionId])
             return
           }
           if (plan !== null && plan.kind === 'text') {
             addSelection(instance.sessionId, plan.text, plan.provenance)
             return
           }
+          if (plan !== null && plan.kind === 'message') {
+            addSelection(instance.sessionId, plan.text, plan.provenance, 'notify.answerAdded')
+            return
+          }
+          const dropped = transfer.getData(MESSAGE_DRAG_TYPE)
+          const message = readMessagePayload(dropped)
+          if (message !== null) {
+            addSelection(
+              instance.sessionId,
+              message.text,
+              message.turn === undefined ? undefined : { turn: message.turn, role: 'assistant' },
+              'notify.answerAdded',
+            )
+            return
+          }
           const sessionId = sessionIdFromPayload(payload)
-          if (sessionId !== undefined) addSession(instance.sessionId, sessionId)
+          if (sessionId !== undefined) addSessions(instance.sessionId, [sessionId])
           else addSelection(instance.sessionId, payload)
         }
 
@@ -974,7 +1121,7 @@ window.__ModuleLoader__.load({
               id: 'add-to-current-conversation',
               label: t('menu.addSession'),
               icon: { key: MENU_ICON },
-              run: () => { addSession(current.sessionId, target.sessionId) },
+              run: () => { addSessions(current.sessionId, [target.sessionId]) },
             }]
           },
         }), 'drag-context: session menu')
@@ -1025,13 +1172,51 @@ window.__ModuleLoader__.load({
         }, h('span', { className: 'dc-overlay-label' }, label)), document.body)
       }
 
+      /**
+       * The whole-answer handle in one finalized assistant message's action row:
+       * click adds the answer, drag drops it on the composer.
+       */
+      function AnswerQuoteAction(props) {
+        const messageId = props.messageId
+        const sessionId = props.sessionId
+        const translate = useT()
+        const nodes = props.useChat(snapshot => snapshot.legacy.nodes)
+        const node = assistantNodeOf(nodes, messageId)
+        const text = node === undefined ? '' : assistantTextOf(node)
+        if (text === '') return null
+        const payload = JSON.stringify({ v: 1, text, turn: node.turn })
+        const provenance = { turn: node.turn, role: 'assistant' }
+        return h('button', {
+          type: 'button',
+          className: 'dc-action',
+          draggable: true,
+          title: translate('answer.add'),
+          'aria-label': translate('answer.add'),
+          'data-dc-message': payload,
+          onClick: () => addSelection(sessionId, text, provenance, 'notify.answerAdded'),
+          onDragStart: event => {
+            const transfer = event.dataTransfer
+            if (transfer === null) return
+            transfer.effectAllowed = 'copy'
+            transfer.setData(MESSAGE_DRAG_TYPE, payload)
+            transfer.setData('text/plain', text)
+          },
+        }, h('svg', { viewBox: '0 0 16 16', 'aria-hidden': true, focusable: false },
+          h('path', {
+            d: 'M3.2 3.6A1.6 1.6 0 0 1 4.8 2h6.4a1.6 1.6 0 0 1 1.6 1.6v5.2a1.6 1.6 0 0 1-1.6 1.6H8.2L5.4 13v-2.6H4.8a1.6 1.6 0 0 1-1.6-1.6z',
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round',
+          }),
+          h('path', { d: 'M8 4.6v4M6 6.6h4', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' })))
+      }
+
       /** The session picker: the pointer/keyboard equivalent of dragging a session in. */
       function SessionPicker(props) {
-        const { open, anchor, sessionId, onPick, onClose } = props
+        const { open, anchor, sessionId, onPickMany, onClose } = props
         const translate = useT()
         const [query, setQuery] = useState('')
         const [state, setState] = useState({ phase: 'loading', rows: [] })
         const [active, setActive] = useState(0)
+        const [checked, setChecked] = useState([])
         const [placement, setPlacement] = useState(null)
         const inputRef = useRef(null)
         const wasOpen = useRef(false)
@@ -1042,6 +1227,7 @@ window.__ModuleLoader__.load({
             setQuery('')
             return undefined
           }
+          setChecked([])
           const place = () => {
             const button = anchor.current
             if (button === null) return
@@ -1063,6 +1249,7 @@ window.__ModuleLoader__.load({
           if (!open) return undefined
           const controller = new AbortController()
           let live = true
+          setChecked([])
           setState(current => ({ phase: 'loading', rows: current.rows }))
           const timer = window.setTimeout(() => {
             void loadCandidates(sessionId, query.trim(), controller.signal).then(rows => {
@@ -1121,11 +1308,63 @@ window.__ModuleLoader__.load({
 
         if (!open || placement === null) return null
         const rows = state.rows
-        const pick = index => {
-          const row = rows[index]
-          if (row === undefined) return
-          onPick(row.sessionId)
+        const toggle = sessionIdOfRow => {
+          setChecked(current => current.includes(sessionIdOfRow)
+            ? current.filter(id => id !== sessionIdOfRow)
+            : [...current, sessionIdOfRow])
         }
+        const submit = () => {
+          if (checked.length > 0) {
+            onPickMany(checked)
+            return
+          }
+          const row = rows[active]
+          if (row !== undefined) onPickMany([row.sessionId])
+        }
+        const rowNodes = rows.map((row, index) => h('button', {
+          key: row.sessionId,
+          type: 'button',
+          role: 'option',
+          'aria-selected': index === active,
+          'aria-checked': checked.includes(row.sessionId),
+          'data-active': index === active ? 'true' : 'false',
+          'data-checked': checked.includes(row.sessionId) ? 'true' : 'false',
+          className: 'dc-picker-row',
+          onMouseEnter: () => setActive(index),
+          onClick: () => toggle(row.sessionId),
+        },
+        h('span', { className: 'dc-picker-box', 'aria-hidden': true },
+          checked.includes(row.sessionId)
+            ? h('svg', { viewBox: '0 0 16 16', width: 12, height: 12 },
+                h('path', { d: 'M3.5 8.5l3 3 6-7', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+            : null),
+        h('span', { className: 'dc-picker-text' },
+          h('span', { className: 'dc-picker-label' }, row.displayTitle ?? row.label ?? row.sessionId),
+          h('span', { className: 'dc-picker-hint' },
+            row.sameWorkspace === true ? translate('picker.current') : (row.cwd ?? translate('picker.other'))))))
+
+        const list = h('div', { className: 'dc-picker-list', role: 'listbox', 'aria-label': translate('picker.title') },
+          state.phase === 'loading' && rows.length === 0
+            ? h('div', { className: 'dc-picker-note' }, translate('picker.loading'))
+            : null,
+          state.phase === 'failed'
+            ? h('div', { className: 'dc-picker-note' }, translate('picker.failed'))
+            : null,
+          state.phase === 'ready' && rows.length === 0
+            ? h('div', { className: 'dc-picker-note' }, translate('picker.empty'))
+            : null,
+          ...rowNodes)
+
+        const footer = h('div', { className: 'dc-picker-foot' },
+          h('button', {
+            type: 'button',
+            className: 'dc-picker-add',
+            disabled: rows.length === 0,
+            onClick: submit,
+          }, checked.length > 0
+            ? `${translate('picker.add')} (${checked.length})`
+            : translate('picker.add')))
+
         return createPortal(h('div', {
           className: 'dc-picker',
           role: 'dialog',
@@ -1150,33 +1389,12 @@ window.__ModuleLoader__.load({
               setActive(index => Math.max(0, index - 1))
             } else if (event.key === 'Enter') {
               event.preventDefault()
-              pick(active)
+              submit()
             }
           },
         }),
-        h('div', { className: 'dc-picker-list', role: 'listbox', 'aria-label': translate('picker.title') },
-          state.phase === 'loading' && rows.length === 0
-            ? h('div', { className: 'dc-picker-note' }, translate('picker.loading'))
-            : null,
-          state.phase === 'failed'
-            ? h('div', { className: 'dc-picker-note' }, translate('picker.failed'))
-            : null,
-          state.phase === 'ready' && rows.length === 0
-            ? h('div', { className: 'dc-picker-note' }, translate('picker.empty'))
-            : null,
-          rows.map((row, index) => h('button', {
-            key: row.sessionId,
-            type: 'button',
-            role: 'option',
-            'aria-selected': index === active,
-            'data-active': index === active ? 'true' : 'false',
-            className: 'dc-picker-row',
-            onMouseEnter: () => setActive(index),
-            onClick: () => pick(index),
-          },
-          h('span', { className: 'dc-picker-label' }, row.displayTitle ?? row.label ?? row.sessionId),
-          h('span', { className: 'dc-picker-hint' },
-            row.sameWorkspace === true ? translate('picker.current') : (row.cwd ?? translate('picker.other'))))))))
+        list,
+        footer), document.body)
       }
 
       /** The frame-level status line: transient, unlike a composer info notice. */
@@ -1202,10 +1420,9 @@ window.__ModuleLoader__.load({
         const addRef = useRef(null)
         const [pickerOpen, setPickerOpen] = useState(false)
         const closePicker = useCallback(() => { setPickerOpen(false) }, [])
-        const pickSession = useCallback(id => {
+        const pickSessions = useCallback(ids => {
           setPickerOpen(false)
-          if (typeof id !== 'string' || id === '') return
-          addSession(props.sessionId, id)
+          addSessions(props.sessionId, ids)
         }, [props.sessionId])
 
         useEffect(() => {
@@ -1228,7 +1445,9 @@ window.__ModuleLoader__.load({
           }
         })
 
-        const kind = translate(state.kind === 'session' ? 'kind.session' : 'kind.text')
+        const kind = translate(state.kind === 'session'
+          ? 'kind.session'
+          : state.kind === 'message' ? 'kind.message' : 'kind.text')
         const label = state.over
           ? `${kind} · ${translate('overlay.drop')}`
           : `${kind} · ${translate('overlay.hint')}`
@@ -1256,7 +1475,7 @@ window.__ModuleLoader__.load({
             open: pickerOpen && current.enabled,
             anchor: addRef,
             sessionId,
-            onPick: pickSession,
+            onPickMany: pickSessions,
             onClose: closePicker,
           }))
       }
@@ -1348,9 +1567,12 @@ window.__ModuleLoader__.load({
         Dock,
         SettingsPage,
         Hud,
+        AnswerQuoteAction,
         t,
         /** Internal: the picker's loader, exposed for the behaviour harness. */
         loadCandidates,
+        /** Internal: the batch inserter, exposed for the behaviour harness. */
+        addSessions,
       }
     }
 
@@ -1385,6 +1607,11 @@ window.__ModuleLoader__.load({
           name: 'contextMenu.icon',
           key: MENU_ICON,
         }, MenuDragIcon))
+        ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
+          name: 'conversation.chat.assistant-actions',
+          id: 'drag-context.answer',
+          order: 20,
+        }, feature.AnswerQuoteAction))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'drag-context.status',
