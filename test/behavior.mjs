@@ -192,7 +192,7 @@ async function activate(settings) {
   assert.equal(env.calls.insertReference.length, 1)
   const { id, chip, span } = env.calls.insertReference[0]
   assert.equal(id, 's1', 'inserted into the visible conversation')
-  assert.equal(chip.source, 'drag-context', 'the plugin owns its own chip source')
+  assert.equal(chip.source, 'reference', 'the shipped source keeps drafts sendable after uninstall')
   assert.equal(chip.appearance, 'session')
   assert.equal(chip.label, 'Beta')
   assert.equal(chip.ref, mentionOf('s2'), 'canonical mention')
@@ -446,21 +446,6 @@ async function activate(settings) {
   assert.equal(env.calls.insertQuote[0].summary.title,
     'provenance.turnRole:{"turn":12,"role":"provenance.assistant"}', 'the chip names its turn and side')
   assert.equal(env.calls.insertQuote[0].summary.detail, 'chip.chars:{"count":11}')
-}
-
-// 20. The chip source decodes the mention and opens that conversation.
-{
-  const env = await activate()
-  env.mount()
-  assert.equal(env.triggerSources.length, 1, 'one chip source registered')
-  const source = env.triggerSources[0]
-  assert.equal(source.trigger, '@')
-  assert.equal(source.name, 'drag-context')
-  assert.equal(await source.codec.serialize(mentionOf('s2')), mentionOf('s2'), 'model payload is the mention')
-  assert.equal(source.openReference({}, { ref: mentionOf('s2'), appearance: 'session' }), true)
-  assert.deepEqual(env.openedSessions, ['s2'])
-  assert.equal(source.openReference({}, { ref: 'plain text' }), false, 'non-session refs are not claimed')
-  assert.deepEqual(env.openedSessions, ['s2'])
 }
 
 // 21. The picker loads candidates for its own conversation.

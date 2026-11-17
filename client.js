@@ -357,26 +357,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Decode the canonical mention this plugin mints back to its session id.
-     * @param mention - `@[label](dsh-session:…)` or the bare URI.
-     * @returns the session id, or undefined when the payload is not canonical.
-     */
-    function decodeSessionMention(mention) {
-      const match = /\(dsh-session:([A-Za-z0-9_-]+)\)/u.exec(mention) ?? /dsh-session:([A-Za-z0-9_-]+)/u.exec(mention)
-      if (match === null) return undefined
-      try {
-        const payload = match[1].replace(/-/gu, '+').replace(/_/gu, '/')
-        const padded = payload + '='.repeat((4 - (payload.length % 4)) % 4)
-        const bytes = Uint8Array.from(atob(padded), char => char.charCodeAt(0))
-        const parsed = JSON.parse(new TextDecoder().decode(bytes))
-        if (typeof parsed !== 'string' || parsed === '') return undefined
-        return encodeSessionId(parsed) === match[1] ? parsed : undefined
-      } catch {
-        return undefined
-      }
-    }
-
-    /**
      * The conversation position a dragged node belongs to, when the transcript
      * exposes one.
      * @param target - drag start element.
@@ -487,8 +467,6 @@ window.__ModuleLoader__.load({
       /** Transient status owned by this plugin: the host's info notice never clears. */
       const hud = createStore({ seq: 0, text: '', tone: 'info' })
       let hudTimer = 0
-      /** Chip source id: our own once the trigger pipeline accepts the registration. */
-      let chipSource = 'reference'
 
       function setSettings(patch) {
         settings.set(patch)
@@ -681,7 +659,9 @@ window.__ModuleLoader__.load({
           say(t('notify.limit', { count: MAX_SESSION_REFERENCES }), 'error')
           return
         }
-        const chip = { source: chipSource, ref: mention, label: title, appearance: 'session', clipboardText: mention }
+        // The shipped source keeps the draft sendable after an uninstall: an
+        // unknown source has no serializer and the Host refuses the send.
+        const chip = { source: 'reference', ref: mention, label: title, appearance: 'session', clipboardText: mention }
         const instance = instances.get(targetSession)
         const actions = instance === undefined || instance.actions === null ? null : instance.actions
         // The host appends a space AFTER a chip but never before it, so a chip
@@ -813,23 +793,6 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Open a referenced conversation: the session chip's click action.
-       * @param sessionId - referenced session.
-       * @returns whether this host could navigate.
-       */
-      function openReferencedSession(sessionId) {
-        const workspace = ctx.get('uiWorkspace')
-        if (workspace === undefined || typeof workspace.openSession !== 'function') return false
-        try {
-          workspace.openSession(sessionId)
-          return true
-        } catch (error) {
-          console.warn('[drag-context] cannot open the referenced session:', error)
-          return false
-        }
-      }
-
-      /**
        * Reference candidates for the picker, ranked by the Host.
        * @param sessionId - requesting conversation.
        * @param query - search text.
@@ -850,39 +813,6 @@ window.__ModuleLoader__.load({
             console.warn('[drag-context] candidate lookup failed:', error)
           }
           return undefined
-        }
-      }
-
-      /**
-       * Register the chip source this plugin mints session references under.
-       * Owning the source is what makes a chip click open its conversation;
-       * the codec keeps the model payload identical to the native mention.
-       */
-      function installTriggerSource() {
-        const triggers = ctx.get('inputTriggers')
-        if (triggers === undefined || typeof triggers.registerSource !== 'function') return
-        const source = {
-          trigger: '@',
-          name: 'drag-context',
-          order: 90,
-          showGroupTitle: false,
-          // The picker replaces this source's menu; it only owns chips.
-          candidates: async () => [],
-          onPick: () => undefined,
-          openReference: (_session, reference) => {
-            const id = decodeSessionMention(reference.ref)
-            return id === undefined ? false : openReferencedSession(id)
-          },
-          codec: {
-            clipboardText: ref => ref,
-            serialize: ref => Promise.resolve(ref),
-          },
-        }
-        try {
-          ctx.effect(() => triggers.registerSource(source), 'drag-context: chip source')
-          chipSource = source.name
-        } catch (error) {
-          console.warn('[drag-context] cannot register the chip source:', error)
         }
       }
 
@@ -1415,7 +1345,6 @@ window.__ModuleLoader__.load({
       return {
         installGesture,
         installSessionMenu,
-        installTriggerSource,
         Dock,
         SettingsPage,
         Hud,
@@ -1432,7 +1361,6 @@ window.__ModuleLoader__.load({
         // Internal handle for the behaviour harness; not a host-facing API.
         plugin.feature = feature
         ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'drag-context: dictionaries')
-        feature.installTriggerSource()
         feature.installGesture()
         feature.installSessionMenu()
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({

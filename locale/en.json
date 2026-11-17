@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Drag context",
-    "description": "Drop a sidebar session or a text selection into the composer and it becomes context for the current conversation. Session chips are clickable; the ⊕ button in the composer opens a session picker; selections from the transcript carry their turn. Preferences live in Settings.",
+    "description": "Drop a sidebar session or a text selection into the composer and it becomes context for the current conversation. the ⊕ button in the composer opens a session picker; selections from the transcript carry their turn. Preferences live in Settings.",
     "detail": "docs/DETAIL.md"
   }
 }

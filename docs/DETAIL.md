@@ -7,7 +7,7 @@ or opening a menu.
 
 | Drag from | Onto | Result in the composer | What the model receives |
 |---|---|---|---|
-| A session row in the sidebar | The composer | A session chip (bubble icon + that session's title, clickable) | The session's native `@[title](dsh-session:…)` reference, so the Host attaches its bounded snapshot as `## Referenced sessions` |
+| A session row in the sidebar | The composer | A session chip (bubble icon + that session's title) | The session's native `@[title](dsh-session:…)` reference, so the Host attaches its bounded snapshot as `## Referenced sessions` |
 | Selected text anywhere — a conversation message, the sidebar editor, a Markdown preview, a terminal, another application | The composer | An atomic quote chip; a selection taken from the transcript names its turn and side ("Turn 12 · assistant") | The selection as a quoted block; multi-line code is fenced first |
 
 Until the first drag settles, the composer dock shows a one-line tip; after that
@@ -53,9 +53,6 @@ Three equivalents cover pointer, keyboard and touch:
   (same Host ranking as the `@` menu, current conversation excluded). Arrow keys
   and Enter work; Escape closes. This is the only path on touch screens, where
   no drag gesture exists.
-- **Click a session chip** to open the referenced conversation and check what
-  you are citing. It navigates; the draft you were writing stays with its own
-  conversation.
 
 For text, the shipped paths remain the way in without a mouse drag: the sidebar
 editor's own "add selection to conversation" button, and the host's selection
@@ -91,10 +88,10 @@ reports its result in an announced status line.
   composition without that source the plugin falls back to a quote carrying the
   canonical mention, which the Host still resolves into session context, but
   without the chip presentation.
-- Session chips are minted under this plugin's own trigger source, so a chip
-  click can open the referenced conversation. That ownership has one cost: a
-  draft that still holds such a chip after the plugin is removed cannot be
-  serialized, so delete the chip (or reinstall the plugin) before sending.
+- Session chips are minted under the shipped `reference` source, not a source
+  of this plugin's own. That keeps a draft sendable even after the plugin is
+  removed — an unknown source has no serializer, and the Host refuses the send.
+  The cost is that a session chip does not open its conversation on click.
 - The composer card is located by its `data-composer-card` marker. The plugin
   degrades to "composer not found" and never claims a drop elsewhere.
 - Cross-window and cross-application drops depend on the browser delivering
