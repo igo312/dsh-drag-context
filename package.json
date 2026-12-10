@@ -1,9 +1,21 @@
 {
   "name": "dsh-drag-context",
-  "version": "0.3.0",
-  "private": true,
+  "version": "0.5.0",
+  "description": "Drop a session, workspace file, text selection, or whole answer into the DSH composer to add it as context.",
+  "license": "MIT",
   "type": "module",
-  "description": "Drop a session or a text selection into the DSH composer to add it as context.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "drag-and-drop",
+    "context",
+    "session-reference"
+  ],
+  "engines": {
+    "dsh": "^0.2.3-alpha.3"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -15,11 +27,15 @@
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
+    "docs/DETAIL.md",
     "icon.svg",
     "README.md",
-    "test"
+    "LICENSE",
+    "test/behavior.mjs"
   ],
+  "scripts": {
+    "test": "node test/behavior.mjs"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -29,6 +45,7 @@
       "immediately": false,
       "inject": [
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-reference",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-context-menu"
       ]

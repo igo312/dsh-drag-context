@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Drag context",
-    "description": "Drop a sidebar session, a text selection, or a whole assistant answer into the composer and it becomes context for the current conversation. The ⊕ button adds one or more sessions without dragging; transcript selections carry their turn. Preferences live in Settings.",
+    "description": "Drop a sidebar session, a right-panel file or folder, a text selection, or a whole assistant answer into the composer and it becomes context for the current conversation. The ⊕ button adds one or more sessions without dragging; transcript selections carry their turn. Preferences live in Settings. Click a session chip to open that conversation, or a quote chip to jump back to its turn in the same conversation.",
     "detail": "docs/DETAIL.md"
   }
 }

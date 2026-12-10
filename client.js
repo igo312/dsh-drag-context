@@ -53,8 +53,15 @@ window.__ModuleLoader__.load({
       'notify.self': 'This conversation is already the current one.',
       'notify.busy': 'The composer is busy; try again when it is idle.',
       'notify.failed': 'The context could not be added to the composer.',
+      'notify.dropOutside': 'Drop it on the composer to add it as context.',
+      'notify.noSession': 'This conversation has not started yet. Pick a workspace and send the first message, then drop the session in.',
+      'notify.turnNotLoaded': 'That turn is not loaded in this conversation.',
+      'notify.openFailed': 'That conversation could not be opened.',
+      'notify.pathAdded': 'Added “{name}” as context.',
+      'notify.pathUnsupported': 'That name cannot be written as a file reference.',
       'chip.session': 'Session',
       'chip.selection': 'Selection',
+      'chip.file': 'File',
       'chip.selectionTitle': 'Dragged selection',
       'chip.chars': '{count} characters',
       'chip.truncated': 'truncated',
@@ -63,6 +70,7 @@ window.__ModuleLoader__.load({
       'provenance.assistant': 'assistant',
       'provenance.turnRole': 'Turn {turn} · {role}',
       'kind.session': 'Session',
+      'kind.path': 'File or folder',
       'kind.text': 'Selected text',
       'kind.message': 'Whole answer',
       'answer.add': 'Add the whole answer to the context',
@@ -104,8 +112,15 @@ window.__ModuleLoader__.load({
       'notify.self': '这就是当前对话本身。',
       'notify.busy': '输入框正忙，等它空闲后再试。',
       'notify.failed': '没能加入输入框。',
+      'notify.dropOutside': '要拖到输入框上才会加入上下文。',
+      'notify.noSession': '这条新会话还没开始：先选好工作区并发送第一条消息，再把会话拖进来。',
+      'notify.turnNotLoaded': '这一轮还不在当前对话里。',
+      'notify.openFailed': '没能打开那个会话。',
+      'notify.pathAdded': '已把「{name}」加入为上下文。',
+      'notify.pathUnsupported': '这个文件名无法写成文件引用。',
       'chip.session': '会话',
       'chip.selection': '选中文本',
+      'chip.file': '文件',
       'chip.selectionTitle': '拖入的选区',
       'chip.chars': '{count} 字',
       'chip.truncated': '已截断',
@@ -114,6 +129,7 @@ window.__ModuleLoader__.load({
       'provenance.assistant': '助手',
       'provenance.turnRole': '第 {turn} 轮 · {role}',
       'kind.session': '会话',
+      'kind.path': '文件或文件夹',
       'kind.text': '选中文本',
       'kind.message': '整条回答',
       'answer.add': '把整条回答加入上下文',
@@ -296,20 +312,30 @@ window.__ModuleLoader__.load({
 }
 .dc-picker-note { padding: 10px 12px 14px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .dc-toast {
-  position: fixed; top: 96px; left: 50%; z-index: 1100; transform: translateX(-50%);
-  pointer-events: none;
-  max-width: min(560px, calc(100vw - 48px)); box-sizing: border-box;
-  padding: 8px 14px; border-radius: var(--dsw-radius-lg);
+  position: fixed; top: calc(var(--dsh-frame-overlay-top, 20px) + 20px); left: 50%; z-index: 1100;
+  transform: translateX(-50%);
+  pointer-events: none; display: flex; align-items: center; gap: 10px;
+  width: max-content; max-width: min(640px, calc(100vw - 48px)); box-sizing: border-box;
+  padding: 12px 16px; border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-toast-bg, var(--dsw-alias-bg-overlay));
   color: var(--dsw-alias-toast-label, var(--dsw-alias-label-primary));
-  box-shadow: var(--dsw-shadow-lv3); font-size: 13px; line-height: 20px;
-  animation: dc-toast-in 140ms ease-out;
+  box-shadow: var(--dsw-shadow-lv3); font-size: 14px; line-height: 22px;
+  animation: dc-toast-in 160ms ease-out;
 }
-.dc-toast[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
-@keyframes dc-toast-in { from { opacity: 0; transform: translate(-50%, -4px); } to { opacity: 1; } }
+.dc-toast-icon { display: grid; place-items: center; flex: none; color: var(--dsw-alias-state-warn-label); }
+.dc-toast-text { min-width: 0; }
+@keyframes dc-toast-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* A jumping quote briefly outlines the turn it came from. */
+.dc-jump { animation: dc-jump 1.6s ease-out; border-radius: 8px; }
+@keyframes dc-jump {
+  0% { box-shadow: 0 0 0 0 var(--dsw-alias-state-business-primary); }
+  20% { box-shadow: 0 0 0 2px var(--dsw-alias-state-business-primary); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
 @media (prefers-reduced-motion: reduce) {
   .dc-overlay, .dc-thumb { transition: none; }
   .dc-toast { animation: none; }
+  .dc-jump { animation: none; outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 4px; }
 }
 `
 
@@ -417,7 +443,9 @@ window.__ModuleLoader__.load({
       if (!Number.isInteger(turn) || turn <= 0) return undefined
       const kind = node.getAttribute('data-chat-flow-kind')
       const role = kind === 'user' ? 'user' : kind === 'assistant' ? 'assistant' : undefined
-      return { turn, role }
+      const holder = node.closest('[data-conversation-session]')
+      const sessionId = holder === null ? undefined : holder.getAttribute('data-conversation-session')
+      return { turn, role, ...(typeof sessionId === 'string' && sessionId !== '' ? { sessionId } : {}) }
     }
 
     /**
@@ -550,7 +578,7 @@ window.__ModuleLoader__.load({
      */
     function createFeature(ctx) {
       const settings = createStore(readSettings())
-      const drag = createStore({ armed: false, over: false, kind: null })
+      const drag = createStore({ armed: false, over: false, kind: null, card: null })
       const seen = createStore({ seen: readSeen(), retired: false })
       /** Session id -> mounted dock instance; a split view mounts several. */
       const instances = new Map()
@@ -582,6 +610,27 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Patch the drag store instead of replacing it: the card is set per gesture step. */
+      function setDrag(patch) {
+        drag.set({ ...drag.get(), ...patch })
+      }
+
+      /**
+       * Put the stylesheet in the document once, for every surface.
+       * A per-component `<style>` only existed while that component was
+       * mounted, so a notice raised on the new-session page (where the host
+       * renders no composer dock) came out unstyled in the frame's top-left.
+       */
+      function installStyles() {
+        ctx.effect(() => {
+          const node = document.createElement('style')
+          node.setAttribute('data-drag-context-style', '')
+          node.textContent = STYLE
+          document.head.append(node)
+          return () => { node.remove() }
+        }, 'drag-context: stylesheet')
+      }
+
       /**
        * Show one transient status line. Deliberately not `input.notify`:
        * an `info` composer notice is rendered until something replaces it,
@@ -599,7 +648,7 @@ window.__ModuleLoader__.load({
         hudTimer = window.setTimeout(() => {
           hudTimer = 0
           hud.set({ text: '' })
-        }, tone === 'error' ? 4000 : 2200)
+        }, tone === 'error' ? 5000 : 2600)
       }
 
       ctx.effect(() => () => {
@@ -692,33 +741,29 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * The end of the draft in the host's detect projection: every chip
-       * occupies one character there while the clipboard projection expands it.
-       * @param snapshot - current input state.
-       * @returns an insertion span at the document end.
+       * Decode the base64url JSON payload one session mention carries.
+       * @param payload - base64url body of a `dsh-session:` URI.
+       * @returns the session id, or undefined for a malformed payload.
        */
-      function appendSpan(snapshot) {
-        const occurrences = Array.isArray(snapshot.occurrences) ? snapshot.occurrences : []
-        const shrink = occurrences.reduce((total, item) => total + Math.max(0, (item.length ?? 0) - 1), 0)
-        const end = Math.max(0, snapshot.draft.length - shrink)
-        return { start: end, end, draftRev: snapshot.draftRev }
+      function decodeSessionId(payload) {
+        try {
+          const binary = atob(payload.replace(/-/gu, '+').replace(/_/gu, '/'))
+          const bytes = Uint8Array.from(binary, character => character.charCodeAt(0))
+          const value = JSON.parse(new TextDecoder().decode(bytes))
+          return typeof value === 'string' && value !== '' ? value : undefined
+        } catch {
+          return undefined
+        }
       }
 
       /**
-       * Insert one chip at the folded document end.
-       * @param input - the Session's input facade.
-       * @param chip - chip payload.
-       * @param snapshot - input state the span is derived from.
-       * @returns whether the host applied the edit.
+       * The session id carried by one canonical `@[label](dsh-session:…)` ref.
+       * @param ref - reference payload stored on the chip.
+       * @returns the session id, or undefined when the ref is not a session mention.
        */
-      function insertChip(input, chip, snapshot) {
-        if (typeof input.insertReference !== 'function') return false
-        try {
-          return input.insertReference(chip, appendSpan(snapshot)) === true
-        } catch (error) {
-          console.warn('[drag-context] reference insert failed:', error)
-          return false
-        }
+      function sessionIdOfRef(ref) {
+        const match = /^@\[(?:\\.|[^\\\]])*\]\(dsh-session:([A-Za-z0-9_-]+)\)$/u.exec(ref)
+        return match === null ? undefined : decodeSessionId(match[1])
       }
 
       /**
@@ -733,6 +778,42 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * Insert reference chips through the host's selection-safe channel.
+       * `addReferences` keeps the selected draft text, adds the leading
+       * separator itself, and refuses a removed or blocked composer.
+       * @param input - the Session's input facade.
+       * @param chips - reference inserts in order.
+       * @returns true when applied, false when the host refused, or
+       *   `'unsupported'` when this host predates the channel.
+       */
+      function addReferenceChips(input, chips) {
+        if (typeof input.addReferences !== 'function') return 'unsupported'
+        if (typeof input.canInsertReferences === 'function' && input.canInsertReferences() !== true) return false
+        try {
+          return input.addReferences(chips) === true
+        } catch (error) {
+          console.warn('[drag-context] reference insertion failed:', error)
+          return false
+        }
+      }
+
+      /**
+       * The canonical `@path` mention the shipped grammar accepts.
+       * @param path - workspace-relative path exactly as the file-tree row carries it.
+       * @param directory - whether the row is a folder.
+       * @returns the mention and full path, or undefined when the grammar cannot
+       *   represent the path safely (control characters or a double quote).
+       */
+      function pathMentionOf(path, directory) {
+        const full = directory ? `${path}/` : path
+        if (/[\u0000-\u001f\u007f-\u009f"]/u.test(full)) return undefined
+        const mention = /\s/u.test(full)
+          ? directory ? `@"${full}` : `@"${full}"`
+          : `@${full}`
+        return { mention, full }
+      }
+
+      /**
        * Insert one session chip.
        * @param targetSession - conversation receiving the context.
        * @param sourceSession - referenced session.
@@ -742,48 +823,78 @@ window.__ModuleLoader__.load({
         if (targetSession === sourceSession) return 'self'
         const input = requireInput(targetSession)
         if (input === undefined) return 'failed'
-        let snapshot = input.state.getSnapshot()
+        const snapshot = input.state.getSnapshot()
         if (snapshot.phase !== 'plain') return 'busy'
         const title = sessionTitle(sourceSession)
         const mention = sessionMention(title, sourceSession)
-        const uri = `dsh-session:${encodeSessionId(sourceSession)}`
-        const existing = new Set(snapshot.draft.match(/dsh-session:[A-Za-z0-9_-]+/gu) ?? [])
-        if (existing.has(uri)) return 'duplicate'
+        const payload = encodeSessionId(sourceSession)
+        const refs = [
+          ...(Array.isArray(snapshot.occurrences) ? snapshot.occurrences.map(item => item.ref) : []),
+          ...(snapshot.draft.match(/dsh-session:[A-Za-z0-9_-]+/gu) ?? []),
+        ].filter(ref => typeof ref === 'string')
+        const existing = new Set(refs
+          .map(ref => /dsh-session:([A-Za-z0-9_-]+)/u.exec(ref)?.[1])
+          .filter(value => value !== undefined))
+        if (existing.has(payload)) return 'duplicate'
         if (existing.size >= MAX_SESSION_REFERENCES) return 'limit'
         // The shipped source keeps the draft sendable after an uninstall: an
         // unknown source has no serializer and the Host refuses the send.
         const chip = { source: 'reference', ref: mention, label: title, appearance: 'session', clipboardText: mention }
-        const instance = instances.get(targetSession)
-        const actions = instance === undefined || instance.actions === null ? null : instance.actions
-        // The host appends a space AFTER a chip but never before it, so a chip
-        // behind typed text would read "hello@[Beta]…". Reserve the separator
-        // through the same span channel first.
-        if (actions !== null && typeof actions.insertText === 'function'
-          && snapshot.draft.trim() !== '' && !/\s$/u.test(snapshot.draft)) {
-          try {
-            if (actions.insertText(' ', appendSpan(snapshot)) === true) snapshot = input.state.getSnapshot()
-          } catch (error) {
-            console.warn('[drag-context] separator insert failed:', error)
-          }
+        const outcome = addReferenceChips(input, [chip])
+        // An older host has no selection-safe channel; a quote still carries
+        // the mention the Host parses out of ordinary message text.
+        if (outcome === 'unsupported') {
+          return input.insertQuote(mention, { label: t('chip.session'), title, body: title }) ? 'added' : 'failed'
         }
-        let applied = insertChip(input, chip, snapshot)
-        if (!applied && actions !== null && typeof actions.captureInsertion === 'function') {
-          // A draft carrying quote chips folds differently from `occurrences`
-          // alone, so the append span can miss. The caret is the fallback the
-          // host itself guards by revision.
-          try {
-            const caret = actions.captureInsertion()
-            if (caret !== undefined) applied = input.insertReference(chip, caret) === true
-          } catch (error) {
-            console.warn('[drag-context] caret insert failed:', error)
-          }
+        // A channel that refuses is a composer the user cannot edit right now
+        // (removed Session, blocked composer, submission in flight).
+        return outcome ? 'added' : 'busy'
+      }
+
+      /**
+       * Insert one workspace file or folder reference.
+       * @param targetSession - conversation receiving the context.
+       * @param path - workspace-relative path carried by the file-tree row.
+       * @param directory - whether the drop names a folder.
+       */
+      function insertPathRef(targetSession, path, directory) {
+        if (!settings.get().enabled) return
+        const raw = String(path)
+        if (raw === '') return
+        const mention = pathMentionOf(raw, directory)
+        if (mention === undefined) {
+          say(t('notify.pathUnsupported'), 'error')
+          return
         }
+        const input = requireInput(targetSession)
+        if (input === undefined) return
+        const snapshot = input.state.getSnapshot()
+        if (snapshot.phase !== 'plain') {
+          say(t('notify.busy'), 'error')
+          return
+        }
+        const suffix = directory ? '/' : ''
+        const slash = raw.lastIndexOf('/')
+        const name = raw.slice(slash + 1) || raw
+        const label = `${name}${suffix}`
+        const chip = {
+          source: 'reference',
+          ref: mention.mention,
+          label,
+          appearance: directory ? 'folder' : 'file',
+          clipboardText: mention.mention,
+        }
+        const outcome = addReferenceChips(input, [chip])
+        const applied = outcome === 'unsupported'
+          ? input.insertQuote(mention.mention, { label: t('chip.file'), title: mention.full, body: label })
+          : outcome
         if (!applied) {
-          // Without the chip channel the mention still reaches the model: the
-          // Host parses the canonical mention out of ordinary message text.
-          applied = input.insertQuote(mention, { label: t('chip.session'), title, body: title })
+          say(t('notify.busy'), 'error')
+          return
         }
-        return applied ? 'added' : 'failed'
+        markSeen()
+        say(t('notify.pathAdded', { name: label }))
+        input.focus()
       }
 
       /**
@@ -837,6 +948,13 @@ window.__ModuleLoader__.load({
         if (text === '') return
         const input = requireInput(targetSession)
         if (input === undefined) return
+        // A context dragged out of another conversation can still be quoted,
+        // but its turn cannot be resolved here: keep the source session in the
+        // title without a turn so a click never jumps to a same-numbered turn
+        // of the conversation receiving it.
+        const crossSession = provenance !== undefined
+          && provenance.sessionId !== undefined
+          && provenance.sessionId !== targetSession
         const limit = settings.get().maxChars
         const clipped = clipCodePoints(text, limit)
         const oversize = clipped.length !== text.length
@@ -845,11 +963,13 @@ window.__ModuleLoader__.load({
         const role = provenance === undefined || provenance.role === undefined
           ? undefined
           : t(provenance.role === 'user' ? 'provenance.you' : 'provenance.assistant')
-        const title = provenance === undefined
-          ? t('chip.selectionTitle')
-          : role === undefined
-            ? t('provenance.turn', { turn: provenance.turn })
-            : t('provenance.turnRole', { turn: provenance.turn, role })
+        const title = crossSession
+          ? `${sessionTitle(provenance.sessionId)} · ${t('chip.selection')}`
+          : provenance === undefined
+            ? t('chip.selectionTitle')
+            : role === undefined
+              ? t('provenance.turn', { turn: provenance.turn })
+              : t('provenance.turnRole', { turn: provenance.turn, role })
         const detail = oversize
           ? `${t('chip.chars', { count: Array.from(clipped).length })} · ${t('chip.truncated')}`
           : t('chip.chars', { count: Array.from(clipped).length })
@@ -899,6 +1019,23 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * The conversation one composer card belongs to, read from the host's
+       * own marker rather than from this package's dock. The host omits
+       * `conversation.composer.dock` on the new-session hero, where a blank
+       * Session is already open and can take a reference.
+       * @param card - composer card element.
+       * @returns the session id, or undefined when no conversation owns it.
+       */
+      function sessionOfCard(card) {
+        const holder = card.closest('[data-conversation-session]')
+        const value = holder === null ? null : holder.getAttribute('data-conversation-session')
+        if (typeof value === 'string' && value !== '') return value
+        const instance = instanceForCard(card)
+        if (instance !== undefined) return instance.sessionId
+        return latest === null ? undefined : latest.sessionId
+      }
+
+      /**
        * A drop effect the drag source actually allows. Session rows declare
        * `effectAllowed = 'move'`, and a mismatched `copy` makes the browser
        * cancel the drag instead of firing the drop.
@@ -940,6 +1077,130 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /**
+       * The projection occurrence behind one composer chip. The host renders
+       * every reference chip as `[data-composer-chip="reference"]` in document
+       * order, the same order its `occurrences` projection reports, so the
+       * chip's index addresses its durable `ref` without trusting its label.
+       * @param chip - `[data-composer-chip="reference"]` element.
+       * @returns the occurrence, or undefined when the projections disagree.
+       */
+      function occurrenceOfChip(chip) {
+        const card = composerCardOf(chip)
+        if (card === null) return undefined
+        const targetSession = sessionOfCard(card)
+        if (targetSession === undefined) return undefined
+        const input = tryInput(targetSession)
+        if (input === undefined) return undefined
+        const occurrences = input.state.getSnapshot().occurrences
+        if (!Array.isArray(occurrences)) return undefined
+        const chips = Array.from(card.querySelectorAll('[data-composer-chip="reference"]'))
+        const index = chips.indexOf(chip)
+        if (index < 0 || index >= occurrences.length) return undefined
+        return occurrences[index]
+      }
+
+      /**
+       * Resolve the session a composer chip references, from the chip's own
+       * durable ref. File and folder chips carry a path ref and are ignored.
+       * @param chip - `[data-composer-chip="reference"]` element.
+       * @returns the session id, or undefined for a file chip or unknown ref.
+       */
+      function sessionIdOfChip(chip) {
+        const occurrence = occurrenceOfChip(chip)
+        if (occurrence === undefined) return undefined
+        if (occurrence.appearance !== undefined && occurrence.appearance !== 'session') return undefined
+        return sessionIdOfRef(occurrence.ref)
+      }
+
+      /**
+       * The turn a composer quote names, when its summary carries one.
+       * @param quote - `[data-quote-preview]` element.
+       * @returns the turn number, or undefined for a plain quote.
+       */
+      function turnOfQuote(quote) {
+        const text = quote.querySelector('[data-quote-preview-text]')?.textContent ?? ''
+        const match = /第\s*(\d+)\s*轮/u.exec(text) ?? /Turn\s+(\d+)/iu.exec(text)
+        return match === null ? undefined : Number(match[1])
+      }
+
+      /**
+       * Bring a transcript turn into view and outline it briefly. The search
+       * stays inside the conversation that owns the composer, so a split view
+       * or another conversation's same-numbered turn is never outlined.
+       * @param card - composer card the quote lives in.
+       * @param turn - turn number from the quote summary.
+       */
+      function jumpToTurn(card, turn) {
+        const selector = `[data-chat-turn="${turn}"]`
+        const pane = card.closest('[data-conversation-session]')
+        const node = (pane ?? document).querySelector(selector)
+        if (node === null) {
+          say(t('notify.turnNotLoaded'))
+          return
+        }
+        node.classList.add('dc-jump')
+        window.setTimeout(() => node.classList.remove('dc-jump'), 1600)
+        if (typeof node.scrollIntoView === 'function') {
+          node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        }
+      }
+
+      /** Make every chip this plugin lands navigable: sessions open, quotes jump back. */
+      function installActivation() {
+        const onClick = event => {
+          if (!settings.get().enabled) return
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+          const target = event.target
+          if (!(target instanceof Element)) return
+          // The quote's remove control owns its own click.
+          if (target.closest('button') !== null) return
+          const card = composerCardOf(target)
+          if (card === null) return
+          const quote = target.closest('[data-quote-preview]')
+          if (quote !== null) {
+            const turn = turnOfQuote(quote)
+            if (turn !== undefined) jumpToTurn(card, turn)
+            return
+          }
+          const chip = target.closest('[data-composer-chip]')
+          if (chip === null || chip.getAttribute('data-composer-chip') !== 'reference') return
+          const sessionId = sessionIdOfChip(chip)
+          if (sessionId === undefined) return
+          const workspace = ctx.get('uiWorkspace')
+          if (workspace === undefined || typeof workspace.openSession !== 'function') return
+          try {
+            workspace.openSession(sessionId)
+          } catch (error) {
+            console.warn('[drag-context] cannot open the referenced conversation:', error)
+            say(t('notify.openFailed'), 'error')
+          }
+        }
+        ctx.effect(() => {
+          document.addEventListener('click', onClick)
+          return () => document.removeEventListener('click', onClick)
+        }, 'drag-context: chip activation')
+      }
+
+      /**
+       * Activate the right-panel file tree as a drag source. The Host gives its
+       * rows a path but no `draggable`, so arm one on the pointer press.
+       */
+      function installFileDrag() {
+        const arm = event => {
+          if (!settings.get().enabled) return
+          const target = event.target
+          if (!(target instanceof Element)) return
+          const row = target.closest('[data-files-path]')
+          if (row === null) return
+          if (row.getAttribute('draggable') !== 'true') row.setAttribute('draggable', 'true')
+        }
+        ctx.effect(() => {
+          document.addEventListener('pointerdown', arm, true)
+          return () => document.removeEventListener('pointerdown', arm, true)
+        }, 'drag-context: file tree drag')
+      }
+
       /** Install the document-level drag gesture and the composer focus tracking. */
       function installGesture() {
         /** @type {{kind: 'session', sessionId: string} | {kind: 'text', text: string} | null} */
@@ -957,7 +1218,7 @@ window.__ModuleLoader__.load({
         const reset = () => {
           armed = null
           startedInsideComposer = false
-          drag.set({ armed: false, over: false, kind: null })
+          setDrag({ armed: false, over: false, kind: null, card: null })
         }
 
         /** A drag this plugin must not intercept: files and other plugins' custom protocols. */
@@ -971,7 +1232,7 @@ window.__ModuleLoader__.load({
         const onDragStart = event => {
           startedInsideComposer = false
           armed = null
-          drag.set({ armed: false, over: false, kind: null })
+          setDrag({ armed: false, over: false, kind: null, card: null })
           if (!settings.get().enabled) return
           const target = event.target
           if (!(target instanceof Element)) return
@@ -984,21 +1245,47 @@ window.__ModuleLoader__.load({
           const handle = target.closest('[data-dc-message]')
           const payload = handle === null ? null : readMessagePayload(handle.getAttribute('data-dc-message'))
           if (payload !== null) {
-            armed = { kind: 'message', text: payload.text, provenance: payload.turn === undefined ? undefined : { turn: payload.turn, role: 'assistant' } }
-            drag.set({ armed: true, over: false, kind: 'message' })
+            // The answer may be dropped on another conversation; carry the
+            // conversation it came from so the quote never claims a turn it
+            // cannot resolve in the receiving transcript.
+            const holder = handle.closest('[data-conversation-session]')
+            const sourceSession = holder === null ? undefined : holder.getAttribute('data-conversation-session')
+            armed = {
+              kind: 'message',
+              text: payload.text,
+              provenance: payload.turn === undefined
+                ? undefined
+                : {
+                    turn: payload.turn,
+                    role: 'assistant',
+                    ...(typeof sourceSession === 'string' && sourceSession !== '' ? { sessionId: sourceSession } : {}),
+                  },
+            }
+            setDrag({ armed: true, over: false, kind: 'message' })
+            return
+          }
+          const fileRow = target.closest('[data-files-path]')
+          const filePath = fileRow === null ? null : fileRow.getAttribute('data-files-path')
+          if (typeof filePath === 'string' && filePath !== '') {
+            armed = {
+              kind: 'path',
+              path: filePath,
+              directory: fileRow.getAttribute('data-files-entry') === 'directory',
+            }
+            setDrag({ armed: true, over: false, kind: 'path' })
             return
           }
           const row = target.closest('[data-row-key]')
           const key = row === null ? null : row.getAttribute('data-row-key')
           if (typeof key === 'string' && key.startsWith('session:')) {
             armed = { kind: 'session', sessionId: key.slice('session:'.length) }
-            drag.set({ armed: true, over: false, kind: 'session' })
+            setDrag({ armed: true, over: false, kind: 'session' })
             return
           }
           const text = readSelection()
           if (text.trim() === '') return
           armed = { kind: 'text', text, provenance: provenanceOf(target) }
-          drag.set({ armed: true, over: false, kind: 'text' })
+          setDrag({ armed: true, over: false, kind: 'text' })
         }
 
         const onDragOver = event => {
@@ -1006,8 +1293,9 @@ window.__ModuleLoader__.load({
           if (startedInsideComposer) return
           const transfer = event.dataTransfer
           if (transfer === null || foreignTransfer(transfer)) return
-          if (composerCardOf(event.target) === null) {
-            if (drag.get().over) drag.set({ over: false })
+          const card = composerCardOf(event.target)
+          if (card === null) {
+            if (drag.get().over || drag.get().card !== null) setDrag({ over: false, card: null })
             return
           }
           const effect = claimedEffect(transfer)
@@ -1016,13 +1304,14 @@ window.__ModuleLoader__.load({
           transfer.dropEffect = effect
           const current = drag.get()
           const kind = armed === null ? 'text' : armed.kind
-          if (!current.armed || !current.over || current.kind !== kind) {
-            drag.set({ armed: true, over: true, kind })
+          if (!current.armed || !current.over || current.kind !== kind || current.card !== card) {
+            setDrag({ armed: true, over: true, kind, card })
           }
         }
 
         const onDragLeave = event => {
-          if (drag.get().over && composerCardOf(event.target) === null) drag.set({ over: false })
+          if (composerCardOf(event.target) !== null) return
+          if (drag.get().over || drag.get().card !== null) setDrag({ over: false, card: null })
         }
 
         const onDrop = event => {
@@ -1031,31 +1320,43 @@ window.__ModuleLoader__.load({
           reset()
           if (internal || !settings.get().enabled) return
           const card = composerCardOf(event.target)
-          if (card === null) return
+          if (card === null) {
+            // Only a drag this plugin armed earns a hint: a stray drop of
+            // external text elsewhere on the page must stay silent.
+            if (plan !== null) say(t('notify.dropOutside'))
+            return
+          }
           const transfer = event.dataTransfer
           if (transfer === null || foreignTransfer(transfer)) return
-          const instance = instanceForCard(card) ?? latest
-          if (instance === null) return
+          const targetSession = sessionOfCard(card)
+          if (targetSession === undefined) {
+            say(t('notify.noSession'), 'error')
+            return
+          }
           const payload = transfer.getData('text/plain')
           event.preventDefault()
           event.stopPropagation()
           if (plan !== null && plan.kind === 'session') {
-            addSessions(instance.sessionId, [plan.sessionId])
+            addSessions(targetSession, [plan.sessionId])
+            return
+          }
+          if (plan !== null && plan.kind === 'path') {
+            insertPathRef(targetSession, plan.path, plan.directory)
             return
           }
           if (plan !== null && plan.kind === 'text') {
-            addSelection(instance.sessionId, plan.text, plan.provenance)
+            addSelection(targetSession, plan.text, plan.provenance)
             return
           }
           if (plan !== null && plan.kind === 'message') {
-            addSelection(instance.sessionId, plan.text, plan.provenance, 'notify.answerAdded')
+            addSelection(targetSession, plan.text, plan.provenance, 'notify.answerAdded')
             return
           }
           const dropped = transfer.getData(MESSAGE_DRAG_TYPE)
           const message = readMessagePayload(dropped)
           if (message !== null) {
             addSelection(
-              instance.sessionId,
+              targetSession,
               message.text,
               message.turn === undefined ? undefined : { turn: message.turn, role: 'assistant' },
               'notify.answerAdded',
@@ -1063,8 +1364,8 @@ window.__ModuleLoader__.load({
             return
           }
           const sessionId = sessionIdFromPayload(payload)
-          if (sessionId !== undefined) addSessions(instance.sessionId, [sessionId])
-          else addSelection(instance.sessionId, payload)
+          if (sessionId !== undefined) addSessions(targetSession, [sessionId])
+          else addSelection(targetSession, payload)
         }
 
         const onDragEnd = () => {
@@ -1127,28 +1428,29 @@ window.__ModuleLoader__.load({
         }), 'drag-context: session menu')
       }
 
-      /** The composer outline and its one-line drop label. */
-      function Overlay(props) {
-        const { active, over, label, root } = props
+      /**
+       * The composer outline and its one-line drop label. Rendered frame-wide
+       * from the drag store rather than from a dock cell, because the host
+       * renders no composer dock on the new-session hero while that composer
+       * still accepts a reference.
+       */
+      function DropTargetOverlay() {
+        const state = useDrag()
+        const current = useSettings()
+        const translate = useT()
         const [rect, setRect] = useState(null)
-
-        /** The composer card owned by one dock cell. */
-        const cardOf = () => {
-          const dock = root.current === null ? null : root.current.closest('[data-composer-dock]')
-          const parent = dock === null ? null : dock.parentElement
-          return parent === null ? null : parent.querySelector('[data-composer-card]')
-        }
+        const active = state.armed && current.enabled
+        const card = state.card
 
         useEffect(() => {
-          if (!active) {
+          if (!active || card === null) {
             setRect(null)
             return undefined
           }
           let frame = 0
           let last = null
           const measure = () => {
-            const card = cardOf()
-            const next = card === null ? null : card.getBoundingClientRect()
+            const next = card.isConnected === false ? null : card.getBoundingClientRect()
             if (next === null) {
               if (last !== null) { last = null; setRect(null) }
             } else {
@@ -1162,11 +1464,19 @@ window.__ModuleLoader__.load({
           }
           frame = window.requestAnimationFrame(measure)
           return () => window.cancelAnimationFrame(frame)
-        }, [active, root])
+        }, [active, card])
 
         if (!active || rect === null) return null
+        const kind = translate(state.kind === 'session'
+          ? 'kind.session'
+          : state.kind === 'message'
+            ? 'kind.message'
+            : state.kind === 'path' ? 'kind.path' : 'kind.text')
+        const label = state.over
+          ? `${kind} · ${translate('overlay.drop')}`
+          : `${kind} · ${translate('overlay.hint')}`
         return createPortal(h('div', {
-          className: over ? 'dc-overlay dc-overlay-over' : 'dc-overlay',
+          className: state.over ? 'dc-overlay dc-overlay-over' : 'dc-overlay',
           style: { top: `${rect.top}px`, left: `${rect.left}px`, width: `${rect.width}px`, height: `${rect.height}px` },
           'aria-hidden': true,
         }, h('span', { className: 'dc-overlay-label' }, label)), document.body)
@@ -1185,7 +1495,7 @@ window.__ModuleLoader__.load({
         const text = node === undefined ? '' : assistantTextOf(node)
         if (text === '') return null
         const payload = JSON.stringify({ v: 1, text, turn: node.turn })
-        const provenance = { turn: node.turn, role: 'assistant' }
+        const provenance = { turn: node.turn, role: 'assistant', sessionId }
         return h('button', {
           type: 'button',
           className: 'dc-action',
@@ -1397,16 +1707,28 @@ window.__ModuleLoader__.load({
         footer), document.body)
       }
 
-      /** The frame-level status line: transient, unlike a composer info notice. */
+      /**
+       * The frame-level status line: transient, unlike a composer info notice,
+       * and styled like the host's own toast (solid surface, leading warning
+       * glyph on failures) so a refusal is read, not missed.
+       */
       function Hud() {
         const state = useHud()
         if (state.text === '') return null
+        const error = state.tone === 'error'
         return h('div', {
           className: 'dc-toast',
-          role: 'status',
-          'aria-live': 'polite',
+          role: error ? 'alert' : 'status',
+          'aria-live': error ? 'assertive' : 'polite',
           'data-tone': state.tone,
-        }, state.text)
+        },
+        error
+          ? h('span', { className: 'dc-toast-icon', 'aria-hidden': true },
+              h('svg', { width: 18, height: 18, viewBox: '0 0 16 16', focusable: false },
+                h('path', { d: 'M8 2.2 14.5 13.4H1.5z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round' }),
+                h('path', { d: 'M8 6.2v3.4M8 11.6v.1', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' })))
+          : null,
+        h('span', { className: 'dc-toast-text' }, state.text))
       }
 
       /** The ambient composer-dock cell: registers the instance and hosts the drop outline. */
@@ -1445,15 +1767,7 @@ window.__ModuleLoader__.load({
           }
         })
 
-        const kind = translate(state.kind === 'session'
-          ? 'kind.session'
-          : state.kind === 'message' ? 'kind.message' : 'kind.text')
-        const label = state.over
-          ? `${kind} · ${translate('overlay.drop')}`
-          : `${kind} · ${translate('overlay.hint')}`
         return h('div', { ref: rootRef, className: 'dc-dock', 'data-drag-context': '' },
-          h('style', {}, STYLE),
-          h(Overlay, { active: state.armed && current.enabled, over: state.over, label, root: rootRef }),
           current.enabled
             ? h('div', { className: 'dc-dock-row' },
                 h('button', {
@@ -1514,7 +1828,6 @@ window.__ModuleLoader__.load({
         }, h('span', { className: 'dc-thumb', 'aria-hidden': true }))
 
         return h('div', { className: 'dc-settings' },
-          h('style', {}, STYLE),
           h('div', { className: 'dc-settings-head' },
             h('h2', { className: 'dc-settings-title' }, translate('settings.title')),
             h('p', { className: 'dc-settings-desc' }, translate('settings.description'))),
@@ -1562,11 +1875,15 @@ window.__ModuleLoader__.load({
       }
 
       return {
+        installStyles,
         installGesture,
         installSessionMenu,
+        installActivation,
+        installFileDrag,
         Dock,
         SettingsPage,
         Hud,
+        DropTargetOverlay,
         AnswerQuoteAction,
         t,
         /** Internal: the picker's loader, exposed for the behaviour harness. */
@@ -1583,8 +1900,11 @@ window.__ModuleLoader__.load({
         // Internal handle for the behaviour harness; not a host-facing API.
         plugin.feature = feature
         ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'drag-context: dictionaries')
+        feature.installStyles()
         feature.installGesture()
         feature.installSessionMenu()
+        feature.installActivation()
+        feature.installFileDrag()
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock',
           id: 'drag-context',
@@ -1617,6 +1937,11 @@ window.__ModuleLoader__.load({
           id: 'drag-context.status',
           locale: NS,
         }, feature.Hud))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'drag-context.drop-target',
+          locale: NS,
+        }, feature.DropTargetOverlay))
       },
     }
     return plugin

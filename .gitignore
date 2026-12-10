@@ -1,3 +1,5 @@
 node_modules/
 *.log
 .DS_Store
+# Internal landscape research, kept out of the published package and repository.
+docs/LANDSCAPE.md
